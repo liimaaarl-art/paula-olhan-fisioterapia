@@ -31,6 +31,16 @@ export function workspaceHandler(sqlFactory=db) { return async (req,res)=>{
  if(revision===0 && req.olhanUser.role!=='admin')return json(res,403,{error:'A Paula precisa iniciar a migração dos dados.'});
  try {
   const sql=sqlFactory();
+  if(req.olhanUser.role==='support'){
+   const current=await workspace(sql);
+   if(current.revision!==revision)return json(res,409,{error:'Outra sessão alterou os dados. Atualize e tente novamente.',code:'REVISION_CONFLICT'});
+   const active=new Set(data.records.filter(r=>r.type==='Evolução'&&!r.draft).map(r=>r.id));
+   const trash=d=>(d?.recycleBin||[]).filter(i=>i.kind==='evolution');
+   if(current.data?.records.some(r=>r.type==='Evolução'&&!r.draft&&!active.has(r.id))||
+      !globalThis.OlhanDeletionCore.samePlan(trash(current.data),trash(data))){
+    return json(res,403,{error:'Somente a Paula pode excluir ou restaurar uma evolução.'});
+   }
+  }
   // One atomic compare-and-swap. Stale tabs never overwrite newer data.
   const result=await sql`WITH changed AS (
    INSERT INTO public.olhan_workspace(id,revision,data,updated_by)

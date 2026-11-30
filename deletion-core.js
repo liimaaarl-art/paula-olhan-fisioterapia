@@ -6,15 +6,16 @@
  const stamp=a=>String(a.date||'')+'T'+String(a.time||'00:00');
  const canonical=value=>JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
  const samePlan=(a,b)=>canonical(a)===canonical(b);
+ const financialLink=(data,a)=>rows(data,'invoices').some(i=>(i.items||[]).some(x=>x.id===a.id))
+  || rows(data,'cashEntries').some(e=>e.appointment===a.id||(e.appointmentIds||[]).includes(a.id));
  function protectedAppointment(data,a){
   return ['Realizado','Cancelado com cobrança'].includes(a.status)
    || rows(data,'records').some(r=>r.appointment===a.id)
-   || rows(data,'invoices').some(i=>(i.items||[]).some(x=>x.id===a.id))
-   || rows(data,'cashEntries').some(e=>e.appointment===a.id||(e.appointmentIds||[]).includes(a.id))
+   || financialLink(data,a)
    || !!a.replacementOf || !!a.replacementId;
  }
  function prepare(data,kind,ref,scope='once'){
-  if(!['appointment','patient','restore'].includes(kind))throw Error('Operação inválida.');
+  if(!['appointment','patient','evolution','restore'].includes(kind))throw Error('Operação inválida.');
   if(kind==='restore'){
    const item=rows(data,'recycleBin').find(x=>x.id===ref);
    if(!item)throw Error('Item não encontrado na lixeira.');
@@ -22,6 +23,16 @@
     if(rows(data,'patients').some(p=>p.id===item.patient.id))throw Error('Este cadastro já existe.');
     const cpf=String(item.patient.cpf||'').replace(/\D/g,'');
     if(cpf&&rows(data,'patients').some(p=>String(p.cpf||'').replace(/\D/g,'')===cpf))throw Error('Já existe outro cadastro com este CPF. Confira os cadastros antes de restaurar.');
+   }else if(item.kind==='evolution'){
+    const {record}=item;
+    if(!rows(data,'patients').some(p=>p.id===record.patient))throw Error('Restaure primeiro o cadastro do paciente.');
+    if(rows(data,'records').some(r=>r.id===record.id))throw Error('Esta evolução já existe.');
+    if(record.appointment){
+     const a=rows(data,'appointments').find(x=>x.id===record.appointment&&x.patient===record.patient);
+     if(!a)throw Error('Restaure primeiro o atendimento vinculado.');
+     if(rows(data,'records').some(r=>r.appointment===a.id&&r.type==='Evolução'&&!r.draft))throw Error('Este atendimento já tem outra evolução concluída.');
+     if(item.chargeChange&&(!samePlan(a,item.chargeChange.after)||financialLink(data,a)))throw Error('O atendimento vinculado mudou desde a exclusão. Confira a agenda e o financeiro antes de restaurar.');
+    }
    }else if(item.kind==='appointments'){
     for(const a of item.items){
      if(!rows(data,'patients').some(p=>p.id===a.patient))throw Error('Restaure primeiro o cadastro do paciente.');
@@ -34,7 +45,18 @@
      if(conflict)throw Error('Há conflito de horário ou deslocamento em '+a.date+' às '+a.time+'. Nenhum item foi restaurado.');
     }
    }else throw Error('Item inválido na lixeira.');
-   return {kind,ref,item:copy(item),label:item.label,count:item.kind==='patient'?1:item.items.length};
+   return {kind,ref,item:copy(item),label:item.label,count:item.kind==='appointments'?item.items.length:1};
+  }
+  if(kind==='evolution'){
+   if(!['once','keep-charge'].includes(scope))throw Error('Opção de cobrança inválida.');
+   const r=rows(data,'records').find(x=>x.id===ref&&x.type==='Evolução'&&!x.draft);
+   if(!r)throw Error('Evolução concluída não encontrada.');
+   const a=rows(data,'appointments').find(x=>x.id===r.appointment&&x.patient===r.patient);
+   const linkedCharge=!!a&&financialLink(data,a);
+   const otherRecord=!!a&&rows(data,'records').some(x=>x.id!==r.id&&x.appointment===a.id&&!x.draft);
+   const canRemoveCharge=!!a&&a.status==='Realizado'&&!linkedCharge&&!otherRecord&&!a.replacementOf&&!a.replacementId;
+   const patient=rows(data,'patients').find(p=>p.id===r.patient)||rows(data,'recycleBin').find(i=>i.kind==='patient'&&i.patient.id===r.patient)?.patient;
+   return {kind,ref,scope,record:copy(r),appointment:a?copy(a):null,linkedCharge,canRemoveCharge,count:1,label:(patient?.name||'Paciente')+' · '+r.date};
   }
   if(kind==='patient'){
    const p=rows(data,'patients').find(x=>x.id===ref);if(!p)throw Error('Paciente não encontrado.');
@@ -56,7 +78,13 @@
   const next=copy(data);next.recycleBin=rows(next,'recycleBin');
   if(plan.kind==='restore'){
    if(plan.item.kind==='patient')next.patients.push(copy(plan.item.patient));
-   else next.appointments.push(...copy(plan.item.items));
+   else if(plan.item.kind==='evolution'){
+    next.records.push(copy(plan.item.record));
+    if(plan.item.chargeChange){
+     const a=next.appointments.find(x=>x.id===plan.item.record.appointment);
+     a.status='Realizado';a.history=[...(a.history||[]),'Marcado realizado ao restaurar evolução em '+now];
+    }
+   }else next.appointments.push(...copy(plan.item.items));
    next.recycleBin=next.recycleBin.filter(x=>x.id!==plan.ref);
   }else{
    const metadata={deletedAt:now,deletedBy:actor};
@@ -64,7 +92,17 @@
     next.patients=next.patients.filter(x=>x.id!==plan.ref);
     next.recycleBin.push({id:makeId(),kind:'patient',label:plan.label,patient:copy(plan.patient),...metadata});
    }
-   if(plan.appointments.length){
+   if(plan.kind==='evolution'){
+    next.records=next.records.filter(r=>r.id!==plan.ref);
+    let chargeChange;
+    if(plan.canRemoveCharge&&plan.scope!=='keep-charge'){
+     const a=next.appointments.find(x=>x.id===plan.appointment.id);
+     a.status='Cancelado sem cobrança';a.history=[...(a.history||[]),'Retirado do fechamento ao excluir evolução em '+now];
+     chargeChange={after:copy(a)};
+    }
+    next.recycleBin.push({id:makeId(),kind:'evolution',label:plan.label,record:copy(plan.record),...(chargeChange?{chargeChange}:{}),...metadata});
+   }
+   if(plan.appointments?.length){
     const ids=new Set(plan.appointments.map(x=>x.id));
     next.appointments=next.appointments.filter(x=>!ids.has(x.id));
     next.recycleBin.push({id:makeId(),kind:'appointments',label:plan.label,items:copy(plan.appointments),...metadata});

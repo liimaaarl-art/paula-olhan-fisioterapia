@@ -355,3 +355,22 @@ test('agendamento recorrente mantém horário compartilhado com outro paciente',
  submitForm(w,recurringForm(w));const overlap=w.eval("db.appointments.filter(a=>a.date==='2026-12-21'&&a.time==='10:00'&&a.pro==='pB').map(a=>a.patient)");
  assert.deepEqual(Array.from(overlap),['p1','p2']);w.close();
 });
+
+test('Paula revisa a exclusão no prontuário e a visita sai da lista de fechamento',async()=>{
+ const dom=await treatmentApp('2026-11-14',{setup(w){w.__OLHAN_CLOUD__={revision:7,data:null,role:'admin'};}}),w=dom.window;
+ openEvolutionToEdit(w);w.closeModal();
+ const button=w.document.querySelector('[data-delete-evolution="edit-note"]');assert.ok(button);
+ button.click();assert.match(w.document.querySelector('#deletion-preview').textContent,/sairá do próximo fechamento/);
+ const keep=w.document.querySelector('#keep-evolution-charge');keep.click();
+ assert.match(w.document.querySelector('#deletion-preview').textContent,/continua como realizado/);
+ keep.click();
+ w.document.querySelector('#deletion-confirm').checked=true;
+ await w.olhanDeletionConfirm();
+ assert.equal(w.document.querySelector('[data-delete-evolution="edit-note"]'),null);
+ assert.equal(w.eval("db.appointments.find(a=>a.id==='session-note').status"),'Cancelado sem cobrança');
+ assert.equal(w.eval("charge(db.appointments.find(a=>a.id==='session-note'))"),false);
+ w.olhanOpenTrash();assert.match(w.document.querySelector('.deletion-trash').textContent,/Evolução/);
+ w.close();
+ const support=(await treatmentApp('2026-11-14',{setup(w){w.__OLHAN_CLOUD__={revision:7,data:null,role:'support'};}})).window;
+ openEvolutionToEdit(support);assert.equal(support.document.querySelector('[data-delete-evolution]'),null);support.close();
+});
