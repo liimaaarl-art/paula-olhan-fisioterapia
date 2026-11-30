@@ -3,31 +3,38 @@
  if(typeof db==='undefined')return;
  const core=window.OlhanDeletionCore;
  const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn secondary small deletion-button';b.textContent=label;b.onclick=fn;return b;};
+ const canManageEvolutions=()=>window.__OLHAN_CLOUD__?.role==='admin';
  const activePatient=pid=>db.patients.some(p=>p.id===pid);
  let reviewed=null,busy=false;
  const error=message=>{const e=document.getElementById('deletion-error');if(e)e.textContent=message;else toast(message);};
  const when=value=>value?new Date(value).toLocaleString('pt-BR'):'';
  function list(items){return `<details class="deletion-items"><summary>Ver ${items.length} agendamento(s)</summary><ul>${items.map(a=>`<li>${esc(fmt(a.date))} às ${esc(a.time)} · ${esc(professional(a.pro))} · ${esc(a.status)}</li>`).join('')}</ul></details>`;}
  function contents(plan){
+  if(plan.kind==='restore'&&plan.item.kind==='evolution')return `<p>Restaurar a evolução de <b>${esc(plan.label)}</b>?</p><p class="note">${plan.item.chargeChange?'O atendimento voltará a constar como realizado e poderá entrar no próximo fechamento.':'A evolução voltará ao prontuário. Nenhum fechamento será alterado.'}</p>`;
+  if(plan.kind==='evolution')return `<p>Excluir a evolução de <b>${esc(plan.label)}</b>?</p><p>A evolução sai do prontuário e pode ser restaurada pela lixeira.</p>${plan.canRemoveCharge?`<p class="note">${plan.scope==='keep-charge'?'O atendimento continua como realizado e poderá entrar no fechamento.':'O atendimento ficará como cancelado sem cobrança e sairá do próximo fechamento.'}</p>`:`<p class="note">${plan.linkedCharge?'O atendimento já tem vínculo financeiro. O fechamento e os lançamentos existentes serão preservados.':plan.appointment?'O status do atendimento será mantido.':'Esta evolução é avulsa e não gera cobrança.'}</p>`}`;
   if(plan.kind==='restore')return `<p>Restaurar <b>${esc(plan.label)}</b>?</p><p class="note">${plan.item.kind==='patient'?'O cadastro voltará à lista de pacientes. Os agendamentos excluídos permanecem na lixeira e podem ser restaurados separadamente. Se necessário, gere um novo link de ativação para o paciente.':'Os agendamentos voltarão à agenda. A restauração será bloqueada se houver conflito de horário ou deslocamento.'}</p>${plan.item.kind==='appointments'?list(plan.item.items):''}`;
   if(plan.kind==='patient')return `<p>Excluir o cadastro de <b>${esc(plan.label)}</b>?</p><p>O paciente sairá das listas e perderá o acesso à área do paciente. <b>${plan.count} agendamento(s) sem vínculo clínico ou financeiro</b> também irão para a lixeira.</p><p class="note">Prontuários, avaliações, anexos, contratos e financeiro permanecem preservados. ${plan.retained} atendimento(s) protegido(s) serão mantidos no histórico e na agenda. O cadastro poderá ser restaurado pela administração.</p>${list(plan.appointments)}`;
   return `<p><b>${esc(plan.label)}</b></p><p><b>${plan.count} agendamento(s)</b> irão para a lixeira e sairão da agenda.</p>${plan.retained?`<p class="note">${plan.retained} atendimento(s) com realização, registros, cobrança ou reposição serão preservados.</p>`:''}${list(plan.appointments)}<p class="note">Você poderá restaurar pela lixeira. Nenhum prontuário ou lançamento financeiro será apagado.</p>`;
  }
  function updateScope(scope){
-  try{const plan=core.prepare(db,'appointment',reviewed.ref,scope);reviewed=plan;document.getElementById('deletion-preview').innerHTML=contents(plan);error('');document.getElementById('deletion-confirm').checked=false;}catch(e){error(e.message);}
+  try{const plan=core.prepare(db,reviewed.kind,reviewed.ref,scope);reviewed=plan;document.getElementById('deletion-preview').innerHTML=contents(plan);error('');document.getElementById('deletion-confirm').checked=false;}catch(e){error(e.message);}
  }
  window.olhanDeleteRequest=function(kind,ref){
-  if(busy)return;
+  if(busy||(kind==='evolution'&&!canManageEvolutions()))return;
   try{
    const plan=core.prepare(db,kind,ref);reviewed=plan;
    const recurring=kind==='appointment'&&db.appointments.find(a=>a.id===ref)?.seriesId;
-   modal(kind==='patient'?'Excluir paciente':'Excluir agendamento',`${recurring?`<fieldset class="deletion-scope"><legend>Quais agendamentos deseja excluir?</legend><label><input type="radio" name="deleteScope" value="once" checked> Somente este agendamento</label><label><input type="radio" name="deleteScope" value="future"> Este e os próximos da recorrência</label><p class="note">Inclui os demais dias e horários desta mesma série, a partir do agendamento selecionado. Outras recorrências e sessões avulsas são preservadas.</p></fieldset>`:''}<div id="deletion-preview">${contents(plan)}</div><label class="deletion-confirm"><input id="deletion-confirm" type="checkbox" required> Conferi os itens e confirmo a exclusão.</label><p id="deletion-error" role="alert"></p>`,()=>window.olhanDeletionConfirm(),'Confirmar exclusão');
+   modal(kind==='patient'?'Excluir paciente':kind==='evolution'?'Excluir evolução':'Excluir agendamento',`${recurring?`<fieldset class="deletion-scope"><legend>Quais agendamentos deseja excluir?</legend><label><input type="radio" name="deleteScope" value="once" checked> Somente este agendamento</label><label><input type="radio" name="deleteScope" value="future"> Este e os próximos da recorrência</label><p class="note">Inclui os demais dias e horários desta mesma série, a partir do agendamento selecionado. Outras recorrências e sessões avulsas são preservadas.</p></fieldset>`:''}<div id="deletion-preview">${contents(plan)}</div>${plan.kind==='evolution'&&plan.canRemoveCharge?'<label class="deletion-confirm"><input id="keep-evolution-charge" type="checkbox"> Manter o atendimento no fechamento</label>':''}<label class="deletion-confirm"><input id="deletion-confirm" type="checkbox" required> Conferi os itens e confirmo a exclusão.</label><p id="deletion-error" role="alert"></p>`,()=>window.olhanDeletionConfirm(),'Confirmar exclusão');
    document.querySelectorAll('[name="deleteScope"]').forEach(el=>el.onchange=()=>updateScope(el.value));
+   const keep=document.getElementById('keep-evolution-charge');
+   if(keep)keep.onchange=()=>updateScope(keep.checked?'keep-charge':'once');
   }catch(e){toast(e.message);}
  };
  window.olhanDeletionConfirm=async function(){
   if(!reviewed||busy||!document.getElementById('deletion-confirm')?.checked)return;
-  const plan=reviewed;busy=true;const buttons=[...document.querySelectorAll('#form button,#form input')];buttons.forEach(b=>b.disabled=true);error('Salvando no servidor…');
+  const plan=reviewed;
+  if((plan.kind==='evolution'||plan.item?.kind==='evolution')&&!canManageEvolutions())return;
+  busy=true;const buttons=[...document.querySelectorAll('#form button,#form input')];buttons.forEach(b=>b.disabled=true);error('Salvando no servidor…');
   try{
    if(window.OlhanCloud){await window.OlhanCloud.deletion(plan);}
    else{
@@ -40,12 +47,12 @@
   }catch(e){error(e.message);}finally{busy=false;buttons.forEach(b=>b.disabled=false);}
  };
  window.olhanRestoreRequest=function(ref){
-  if(busy)return;
+  if(busy||(!canManageEvolutions()&&(db.recycleBin||[]).some(i=>i.id===ref&&i.kind==='evolution')))return;
   try{reviewed=core.prepare(db,'restore',ref);modal('Restaurar da lixeira',`${contents(reviewed)}<label class="deletion-confirm"><input id="deletion-confirm" type="checkbox" required> Confirmo a restauração.</label><p id="deletion-error" role="alert"></p>`,()=>window.olhanDeletionConfirm(),'Restaurar');}catch(e){toast(e.message);}
  };
  window.olhanOpenTrash=function(){
-  const items=(db.recycleBin||[]).slice().reverse();
-  modal('Lixeira',`<p class="note">Itens excluídos pela administração. O histórico clínico e financeiro permanece preservado. Restaure primeiro o paciente e depois seus agendamentos, se desejar.</p><div class="deletion-trash">${items.map(item=>`<article class="record"><h3>${esc(item.label)}</h3><p>${item.kind==='patient'?'Cadastro de paciente':item.items.length+' agendamento(s)'} · ${esc(when(item.deletedAt))}</p><div class="deletion-actions">${btn('Restaurar',`olhanRestoreRequest('${esc(item.id)}')`,'back','secondary small')}${item.kind==='patient'?btn('Ver histórico preservado',`olhanDeletedHistory('${esc(item.patient.id)}')`,'file','secondary small'):''}</div>${item.kind==='appointments'?list(item.items):''}</article>`).join('')||'<div class="empty">Nenhum item na lixeira.</div>'}</div>`,null);
+  const items=(db.recycleBin||[]).filter(i=>i.kind!=='evolution'||canManageEvolutions()).reverse();
+  modal('Lixeira',`<p class="note">Itens excluídos pela administração. O histórico clínico e financeiro permanece preservado. Restaure primeiro o paciente e depois seus agendamentos, se desejar.</p><div class="deletion-trash">${items.map(item=>`<article class="record"><h3>${esc(item.label)}</h3><p>${item.kind==='patient'?'Cadastro de paciente':item.kind==='evolution'?'Evolução':item.items.length+' agendamento(s)'} · ${esc(when(item.deletedAt))}</p><div class="deletion-actions">${btn('Restaurar',`olhanRestoreRequest('${esc(item.id)}')`,'back','secondary small')}${item.kind==='patient'?btn('Ver histórico preservado',`olhanDeletedHistory('${esc(item.patient.id)}')`,'file','secondary small'):''}</div>${item.kind==='appointments'?list(item.items):''}</article>`).join('')||'<div class="empty">Nenhum item na lixeira.</div>'}</div>`,null);
  };
  window.olhanDeletedHistory=function(pid){
   const p=(db.recycleBin||[]).find(i=>i.kind==='patient'&&i.patient.id===pid)?.patient;if(!p)return;

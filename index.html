@@ -458,6 +458,7 @@ const originalHtml=document.documentElement.outerHTML;function downloadHtml(){do
     const dateTime=value=>new Date(value).toLocaleString('pt-BR');
     return `<article class="record"><div class="eval-list-title"><h3>Evolução · ${fmt(r.date)}</h3>${tag(professional(r.pro))}</div>${evolutionContent(r)}<p class="record-meta" style="margin-top:14px">Registrado em ${dateTime(r.created)} · ${r.appointment?'Vinculado ao atendimento':'Registro avulso'}${r.updated?' · Última edição: '+dateTime(r.updated):''}</p>
       <button type="button" class="btn secondary small" style="margin-top:10px" data-evolution-id="${esc(r.id)}" onclick="editEvolution(this.dataset.evolutionId)">Editar evolução</button>
+      ${window.__OLHAN_CLOUD__?.role==='admin'&&!r.draft?`<button type="button" class="btn secondary small deletion-button" style="margin-top:10px" data-delete-evolution="${esc(r.id)}" onclick="olhanDeleteRequest('evolution',this.dataset.deleteEvolution)">Excluir evolução</button>`:''}
       ${versions.length?`<details class="v5-complementary" style="margin-top:12px"><summary>Histórico de edições (${versions.length})</summary>${versions.slice().reverse().map(v=>`<div class="record"><h4>Versão anterior à edição de ${dateTime(v.editedAt)}</h4>${evolutionContent(v.snapshot||{})}</div>`).join('')}</details>`:''}</article>`;
   }
   window.editEvolution=function(rid){

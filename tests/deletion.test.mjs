@@ -80,3 +80,47 @@ test('rota existente de workspace recebe a exclusão sem adicionar nova função
 test('falha na sincronização não reabre o portal de paciente excluído',async()=>{
  const data=fixture(),s=server(data,{syncError:true}),res=response();await s.handler({method:'POST',olhanUser:user,headers,body:{revision:7,kind:'patient',ref:'p1',plan:core.prepare(data,'patient','p1')}},res);assert.equal(res.statusCode,200);assert.equal(res.body.portalPending,true);assert.ok(!res.body.data.patients.some(p=>p.id==='p1'));
 });
+
+function withEvolution(){
+ const data=fixture();
+ data.appointments.find(a=>a.id==='a').status='Realizado';
+ data.records.push({id:'e1',type:'Evolução',appointment:'a',patient:'p1',pro:'t1',date:'2026-11-16',general:'Registro fictício',created:'2026-11-16T14:00:00Z',versions:[{snapshot:{general:'Original'}}]});
+ return data;
+}
+test('evolução concluída sai do prontuário e da cobrança futura, com restauração do atendimento e histórico',()=>{
+ const data=withEvolution(),plan=core.prepare(data,'evolution','e1');
+ const next=validateState(apply(data,plan));
+ assert.equal(next.records.length,0);
+ assert.equal(next.appointments.find(a=>a.id==='a').status,'Cancelado sem cobrança');
+ assert.equal(next.appointments.find(a=>a.id==='wed').status,'Agendado');
+ assert.deepEqual(next.recycleBin[0].record,data.records[0]);
+ assert.deepEqual(projectCollaboratorWorkspace({data:next,revision:8},'tanaka.ana91@gmail.com').data.records,[]);
+ const bin=next.recycleBin[0].id,restored=validateState(apply(next,core.prepare(next,'restore',bin)));
+ assert.deepEqual(restored.records,data.records);
+ assert.equal(restored.appointments.find(a=>a.id==='a').status,'Realizado');
+ next.appointments.find(a=>a.id==='a').notes='Revisado em outra sessão';
+ assert.throws(()=>core.prepare(next,'restore',bin),/mudou desde/);
+});
+test('excluir evolução preserva fechamento existente, outro registro e cobrança mantida pela Paula',()=>{
+ for(const scenario of ['invoice','cash','assessment','keep']){
+  const data=withEvolution();
+  if(scenario==='invoice')data.invoices.push({items:[{id:'a'}],total:150,paid:true});
+  if(scenario==='cash')data.cashEntries.push({appointmentIds:['a'],paid:true});
+  if(scenario==='assessment')data.records.push({...data.records[0],id:'eval',type:'Avaliação'});
+  const plan=core.prepare(data,'evolution','e1',scenario==='keep'?'keep-charge':'once');
+  const next=apply(data,plan);
+  assert.deepEqual(next.appointments,data.appointments);
+  assert.deepEqual(next.cashEntries,data.cashEntries);assert.deepEqual(next.invoices,data.invoices);
+  assert.equal(next.records.length,scenario==='assessment'?1:0);
+ }
+});
+test('apenas Paula pode excluir evolução no servidor, inclusive pela rota de salvamento geral',async()=>{
+ const data=withEvolution(),s=server(data),plan=core.prepare(data,'evolution','e1'),body={revision:7,kind:'evolution',ref:'e1',plan};
+ for(const role of ['support','collaborator']){const res=response();await s.handler(request(fixture(),{olhanUser:{id:role,role},body}),res);assert.equal(res.statusCode,403);}
+ const put=response();await workspaceHandler(()=>s.sql)(request(fixture(),{method:'PUT',olhanUser:{id:'staff',role:'support'},body:{revision:7,data:{...data,records:[]}}}),put);
+ assert.equal(put.statusCode,403);assert.equal(s.writes(),0);
+ const res=response();await s.handler(request(fixture(),{body}),res);assert.equal(res.statusCode,200);assert.equal(res.body.data.records.length,0);
+ const bin=res.body.data.recycleBin[0],forged=response();
+ await s.handler(request(fixture(),{olhanUser:{id:'staff',role:'support'},body:{revision:8,kind:'restore',ref:bin.id,plan:{item:{kind:'patient'}}}}),forged);
+ assert.equal(forged.statusCode,403);assert.equal(s.writes(),1);
+});
