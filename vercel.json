@@ -22,6 +22,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/api/support", "destination": "/api/collaborator-data?area=support" },
     {
       "source": "/api/auth/:path*",
       "destination": "/api/auth-handler?authPath=:path*"
