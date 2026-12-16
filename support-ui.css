@@ -1,0 +1,6 @@
+.olhan-support form:not([hidden]){display:grid;gap:.75rem;max-width:44rem}
+.olhan-support textarea,.olhan-support select,.olhan-support input{display:block;max-width:100%;width:100%;box-sizing:border-box}
+.olhan-support button{width:max-content;max-width:100%}
+.olhan-support-ticket{border-top:1px solid #d9e5dc;margin-top:1rem;padding-top:1rem;overflow-wrap:anywhere}
+.olhan-support-ticket p{white-space:pre-wrap}
+.olhan-support-ticket a{display:inline-block;margin:.25rem .5rem .25rem 0}

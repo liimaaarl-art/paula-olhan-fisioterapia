@@ -1,3 +1,4 @@
+import support from '../lib/support-route.js';
 import { randomUUID } from 'node:crypto';
 import { collaboratorSession, ensureCollaboratorAccount } from '../lib/collaborator-auth.js';
 import { projectCollaboratorWorkspace, applyCollaboratorAction, COLLABORATORS, normalizeEmail } from '../lib/collaborator-access.mjs';
@@ -58,4 +59,5 @@ export function handlerFactory({sqlFactory=db,session=collaboratorSession,makeId
   }catch(e){return json(res,400,{error:e?.message||'Não foi possível salvar.'});}
  };
 }
-export default handlerFactory();
+const collaboratorData=handlerFactory();
+export default (req,res)=>req.query?.area==='support'?support(req,res):collaboratorData(req,res);
