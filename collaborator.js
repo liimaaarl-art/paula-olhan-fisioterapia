@@ -44,14 +44,15 @@ const iconPaths={
 };
 const icon=k=>`<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[k]}"/></svg>`;
 const drawer=$('#mobile-menu'),opener=$('#menu-open');
-opener.onclick=()=>{if(drawer.open)return;$('#drawer-slot').append($('#nav'));drawer.showModal();opener.setAttribute('aria-expanded','true');};
+opener.onclick=()=>{if(drawer.open)return;$('#drawer-slot').append($('#menu-navigation'));drawer.showModal();opener.setAttribute('aria-expanded','true');};
 $('#menu-close').onclick=()=>drawer.close();
-drawer.addEventListener('close',()=>{if(!drawer.open){$('#desktop-menu').append($('#nav'));opener.setAttribute('aria-expanded','false');}});
+drawer.addEventListener('close',()=>{if(!drawer.open){$('#desktop-menu').append($('#menu-navigation'));resetMenuSearch();opener.setAttribute('aria-expanded','false');}});
 drawer.addEventListener('click',e=>{if(e.target===drawer && e.clientX>=drawer.getBoundingClientRect().right)drawer.close();});
 window.matchMedia?.('(max-width:760px)').addEventListener('change',e=>{if(!e.matches&&drawer.open)drawer.close()});
+function resetMenuSearch(){const field=$('#menu-search');if(field.value){field.value='';field.dispatchEvent(new Event('input'));}}
 function shell(){
  const nav=$('#nav');nav.innerHTML='<p class="nav-label">Espaço de cuidado</p>'+navItems.map(([k,n])=>`<button data-page="${k}" ${page===k?'class="active" aria-current="page"':''}><span class="nav-icon">${icon(k)}</span>${n}</button>`).join('');
- nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(drawer.open)drawer.close();page=b.dataset.page;render();$('#main').focus()});
+ nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(drawer.open)drawer.close();else resetMenuSearch();page=b.dataset.page;render();$('#main').focus()});
 }
 function patientOptions(){return patients().map(p=>`<option value="${esc(p.id)}" ${activePatient===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
 function title(h,sub=''){return `<div class="eyebrow">Minha área</div><h1>${h}</h1><p class="muted">${sub}</p>`}

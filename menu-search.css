@@ -1,0 +1,7 @@
+.menu-search{flex-shrink:0;margin:0 0 8px}
+.menu-search label{display:block;font-size:12px;font-weight:600;color:var(--green,#315f59);margin-bottom:4px}
+.menu-search input{box-sizing:border-box;width:100%;min-height:42px;margin:0;padding:8px 10px;font:inherit;font-size:16px;border:1px solid #829e92;border-radius:9px;background:#fff;color:#2d4941}
+.menu-search input:focus-visible{outline:2px solid #315f59;outline-offset:2px}
+#nav > button[hidden]{display:none}
+.menu-search-empty{color:#495f55;font-size:13px;margin:6px 0}
+.menu-search-empty:empty{margin:0}
