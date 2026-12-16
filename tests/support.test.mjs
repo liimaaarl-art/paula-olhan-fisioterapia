@@ -133,3 +133,24 @@ test('gravação direta preserva áudio original e libera microfone ao parar',as
   assert.deepEqual(uploaded.attachments,[{type:'audio/ogg',data:audio.toString('base64')}]);
  }finally{w.close();}
 });
+
+test('relato curto Teste com print é aceito e descrição vazia é rejeitada',async()=>{
+ const s=setup();
+ assert.equal((await s.call(paula,'POST',{...payload,description:'  ',attachments:[]})).code,400);
+ assert.equal((await s.call(paula,'POST',{...payload,description:'Teste',attachments:[parts[0]]})).code,201);
+});
+test('formulário apresenta erro próximo do botão e aceita Teste com print',async()=>{
+ const js=readFileSync(new URL('../support-ui.js',import.meta.url),'utf8');
+ const dom=new JSDOM('<main></main>',{url:'https://olhan.test/',runScripts:'outside-only'});
+ const w=dom.window;try{
+  let uploaded;w.fetch=async(_,opts)=>opts.method==='POST'?(uploaded=JSON.parse(opts.body),{ok:true,json:async()=>({id,notified:true})}):{ok:true,json:async()=>({canCreate:true,tickets:[]})};
+  w.eval(js);w.document.querySelector('main').innerHTML=w.OlhanSupport.template;w.OlhanSupport.mount(w.document.querySelector('[data-support-panel]'));
+  const form=w.document.querySelector('form'),status=form.querySelector('[data-support-submit-status]');
+  await new Promise(r=>setTimeout(r,10));
+  form.elements.category.value='arquivos';form.elements.description.value=' ';form.requestSubmit();
+  assert.match(status.textContent,/3 a 2000/);assert.equal(uploaded,undefined);
+  form.elements.description.value='Teste';Object.defineProperty(form.elements.prints,'files',{value:[new w.File([png],'teste.png',{type:'image/png'})]});form.requestSubmit();
+  for(let i=0;i<30&&!uploaded;i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(uploaded.description,'Teste');assert.deepEqual(uploaded.attachments,[parts[0]]);
+ }finally{w.close();}
+});

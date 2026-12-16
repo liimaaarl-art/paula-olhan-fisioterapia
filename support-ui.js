@@ -3,9 +3,9 @@ const names={acesso:'Acesso',agenda:'Agenda',evolucao:'Evoluções e prontuário
 const origin='/api/support';
 const template=`<section class="card olhan-support" data-support-panel>
  <p role="status" data-support-status>Carregando chamados…</p>
- <form data-support-form hidden>
+ <form data-support-form hidden novalidate>
   <label>Assunto<select name="category" required><option value="">Selecione</option>${Object.entries(names).map(([key,value])=>'<option value="'+key+'">'+value+'</option>').join('')}</select></label>
-  <label>O que aconteceu?<textarea name="description" minlength="8" maxlength="2000" rows="4" required placeholder="Ex.: Na agenda, toquei em Salvar e apareceu uma mensagem de erro."></textarea></label>
+  <label>O que aconteceu?<textarea name="description" minlength="3" maxlength="2000" rows="4" required placeholder="Ex.: Na agenda, toquei em Salvar e apareceu uma mensagem de erro."></textarea></label>
   <p>Não inclua nomes, prontuários ou outros dados de pacientes. Recorte ou cubra esses dados também nos prints.</p>
   <label>Prints do erro (até 2)<input type="file" name="prints" accept="image/png,image/jpeg,image/webp" multiple></label>
   <label>Áudio original (sem transcrição)<input type="file" name="audio" accept="audio/*,.opus,.m4a,.ogg,.wav,.mp3,.webm"></label>
@@ -17,7 +17,8 @@ const template=`<section class="card olhan-support" data-support-panel>
    <p role="status" data-record-status></p>
   </div>
   <p>Áudio e prints são opcionais. Limite total: 3 MB por chamado.</p>
-  <button type="submit">Enviar chamado</button>
+  <p data-support-submit-status role="status" aria-live="polite" tabindex="-1"></p>
+  <button class="olhan-support-send" type="submit">Enviar chamado</button>
  </form>
  <h2 data-support-heading>Chamados</h2>
  <div data-support-list></div>
@@ -41,6 +42,9 @@ function mount(panel){
  if(!panel||panel.dataset.mounted)return;
  panel.dataset.mounted='true';
  const form=panel.querySelector('form'),status=panel.querySelector('[data-support-status]'),list=panel.querySelector('[data-support-list]');
+ const submitStatus=form.querySelector('[data-support-submit-status]');
+ const sendButton=form.querySelector('button[type="submit"]');
+ const feedback=(message,error=false)=>{submitStatus.textContent=message;submitStatus.classList.toggle('support-error',error);if(error)submitStatus.focus({preventScroll:false});};
  let busy=false,nextId=null,clip=null,rec=null,stream=null,timer=null,previewUrl=null;
  const recBox=form.querySelector('[data-recorder]'),start=recBox.querySelector('[data-record]'),
   stop=recBox.querySelector('[data-stop]'),discard=recBox.querySelector('[data-discard]'),
@@ -103,20 +107,22 @@ function mount(panel){
  }
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy)return;
-  if(rec?.state==='recording'){micStatus.textContent='Pare a gravação antes de enviar.';return;}
+  if(rec?.state==='recording'||start.disabled){feedback('Finalize a gravação antes de enviar.',true);return;}
+  const category=form.elements.category.value,description=form.elements.description.value.trim();
+  if(!Object.hasOwn(names,category)){feedback('Selecione o assunto do chamado.',true);form.elements.category.focus();return;}
+  if(description.length<3||description.length>2000){feedback('Descreva o problema em 3 a 2000 caracteres.',true);form.elements.description.focus();return;}
   const pics=Array.from(form.elements.prints.files),audio=clip||form.elements.audio.files[0];
   const files=audio?[...pics,audio]:pics;
-  if(pics.length>2||files.reduce((n,f)=>n+f.size,0)>3*1024*1024){status.textContent='Envie até 2 prints e 1 áudio, com no máximo 3 MB no total.';return;}
-  const category=form.elements.category.value,description=form.elements.description.value;
+  if(pics.length>2||files.reduce((n,f)=>n+f.size,0)>3*1024*1024){feedback('Envie até 2 prints e 1 áudio, com no máximo 3 MB no total.',true);return;}
   const fields=[...form.elements];fields.forEach(c=>c.disabled=true);busy=true;
-  status.textContent='Enviando chamado…';
+  sendButton.textContent='Enviando…';feedback('Enviando chamado…');
   try{
    nextId||=crypto.randomUUID();
    const data=await request({id:nextId,category,description,attachments:await Promise.all(files.map(asAttachment))});
    const msg=data.notified?'Chamado registrado e aviso enviado ao suporte.':'Chamado registrado na caixa de suporte. O aviso por e-mail não foi confirmado.';
-   nextId=null;form.reset();clearClip();micStatus.textContent='';await refresh().catch(()=>{});status.textContent=msg;
-  }catch(e){status.textContent=e.message;}
-  finally{busy=false;fields.forEach(c=>c.disabled=false);}
+   nextId=null;form.reset();clearClip();micStatus.textContent='';await refresh().catch(()=>{});feedback(msg);
+  }catch(e){feedback(e.message,true);}
+  finally{busy=false;fields.forEach(c=>c.disabled=false);sendButton.textContent='Enviar chamado';}
  });
  refresh().then(()=>status.textContent='').catch(e=>status.textContent=e.message);
 }
