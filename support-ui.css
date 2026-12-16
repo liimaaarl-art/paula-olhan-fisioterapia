@@ -4,3 +4,11 @@
 .olhan-support-ticket{border-top:1px solid #d9e5dc;margin-top:1rem;padding-top:1rem;overflow-wrap:anywhere}
 .olhan-support-ticket p{white-space:pre-wrap}
 .olhan-support-ticket a{display:inline-block;margin:.25rem .5rem .25rem 0}
+
+.olhan-support .olhan-support-send{display:block;width:100%;min-height:48px;padding:12px 18px;background:#315f52;color:#fff;border:1px solid #315f52;border-radius:10px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.olhan-support .olhan-support-send:disabled{opacity:.65;cursor:wait}
+.olhan-support [data-support-submit-status]{margin:0;overflow-wrap:anywhere}
+.olhan-support [data-support-submit-status]:empty{display:none}
+.olhan-support [data-support-submit-status].support-error{color:#9b2921;font-weight:600}
+/* The sync notice remains available but must not intercept form actions. */
+body:has([data-support-panel]) #cloud-status{position:relative!important;bottom:auto!important;left:auto!important;transform:none!important;max-width:calc(100% - 24px)!important;width:max-content;margin:12px auto;z-index:auto!important}
