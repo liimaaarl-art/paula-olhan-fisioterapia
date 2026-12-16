@@ -1,8 +1,36 @@
 (()=>{'use strict';let state=null,page='inicio',activePatient='',agendaMonth='',weekDate='',agendaView='week',recordType='Evolução',attachmentFolder='Todos';const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=d=>d?new Date(d+'T12:00:00').toLocaleDateString('pt-BR'):'—',today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date()),patients=()=>state?.data.patients||[],records=()=>state?.data.records||[],appointments=()=>state?.data.appointments||[],care=()=>state?.data.care||{};const toast=m=>{const e=$('#toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),3500)};
 async function api(url,body){const r=await fetch(url,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});let d={};try{d=await r.json()}catch{}if(!r.ok){const err=Error(d.error||'Não foi possível concluir.');err.revisionConflict=d.code==='REVISION_CONFLICT';throw err;}return d}
 async function load(){state=await api('/api/collaborator-data');$('#person').textContent=state.user.name;render()}
-async function mutate(action,payload){
- const out=await api('/api/collaborator-data',{revision:state.revision,action,payload});state.revision=out.revision;
+async function mutate(action,payload,{evolutionBase=null}={}){
+ const save=revision=>api('/api/collaborator-data',{revision,action,payload});
+ let out;
+ try{out=await save(evolutionBase?.revision??state.revision);}
+ catch(e){
+  if(!e.revisionConflict||!evolutionBase)throw e;
+  // Fetch without rendering: render() would discard the open clinical form.
+  const fresh=await api('/api/collaborator-data').catch(()=>null);
+  if(!fresh)throw Error('Não consegui atualizar os dados agora. Seu texto continua no formulário. Tente salvar novamente sem recarregar a página.');
+  const {data}=fresh;
+  const before=evolutionBase.data.appointments.find(a=>a.id===payload.appointment);
+  const after=data.appointments.find(a=>a.id===payload.appointment);
+  const sameVisit=before&&after&&['patient','pro','date','time','service','status'].every(k=>before[k]===after[k]);
+  const oldRecord=evolutionBase.data.records.find(r=>r.id===payload.id);
+  const newRecord=data.records.find(r=>r.id===payload.id);
+  const sameRecord=oldRecord&&newRecord&&JSON.stringify(oldRecord)===JSON.stringify(newRecord);
+  if(fresh.data.team[0]?.id!==evolutionBase.data.team[0]?.id||!data.patients.some(p=>p.id===payload.patient)||
+     (payload.appointment&&!sameVisit)||(action==='record.update'&&!sameRecord)){
+   throw Error('O paciente, o atendimento ou a evolução mudou em outra sessão. Não salvei por segurança. Seu texto continua no formulário; preserve-o antes de sair.');
+  }
+  if(action==='record.create'&&after&&data.records.some(r=>r.appointment===after.id&&r.type===payload.type&&!r.draft)){
+   throw Error('Já existe uma evolução para este atendimento. Seu texto continua no formulário e nenhum registro foi sobrescrito.');
+  }
+  try{out=await save(fresh.revision);}
+  catch(retry){
+   if(retry.revisionConflict)throw Error('Outra atualização aconteceu durante o salvamento. Seu texto continua no formulário. Tente salvar novamente sem recarregar a página.');
+   throw retry;
+  }
+ }
+ state.revision=out.revision;
  try{await load();toast('Alterações salvas.')}catch{toast('Salvo. Atualize a página para conferir.');}
  return true;
 }
@@ -139,17 +167,21 @@ function assessmentForm(values={}){
  const pointFields=['Frente','Costas'].map(side=>`<details class="clinical-section wide"><summary>Mapa corporal · ${side}</summary><div class="clinical-choices">${painRegions.map(([,label])=>{const v=side+': '+label;return `<label><input type="checkbox" name="painPoints" value="${esc(v)}" ${values.painPoints?.includes(v)?'checked':''}> ${esc(label)}</label>`;}).join('')}</div></details>`).join('');
  return assessmentSections.map(({title,fields},i)=>`<details class="clinical-section wide" ${i===0?'open':''}><summary>${esc(title)}</summary><div class="form">${fields.map(f=>inputField(f,values[f[0]])).join('')}${i===assessmentSections.length-1?pointFields:''}</div></details>`).join('');
 }
-function modalForm(title,fields,submit,{label='Salvar',draft=false}={}){
+function modalForm(title,fields,submit,{label='Salvar',draft=false,keepEvolution=false}={}){
  const box=document.createElement('section');box.className='card';
  box.innerHTML=`<div class="toolbar"><h2>${title}</h2><button class="secondary" type="button" data-form-close>Fechar</button></div><form class="form">${fields}<p class="wide form-message" role="alert"></p><div class="actions wide">${draft?'<button class="secondary" type="submit" value="draft">Salvar rascunho</button>':''}<button type="submit">${label}</button></div></form>`;
  $('#form-modal')?.remove();box.id='form-modal';$('#main').prepend(box);
- box.querySelector('[data-form-close]').onclick=()=>box.remove();const form=box.querySelector('form');let saving=false;
+ const form=box.querySelector('form');let saving=false,saveFailed=false;
+ box.querySelector('[data-form-close]').onclick=()=>{
+  if(keepEvolution&&saveFailed&&!window.confirm('Há uma evolução não salva. Fechar e descartar o texto?'))return;
+  box.remove();
+ };
  form.onsubmit=async e=>{
   e.preventDefault();if(saving)return;saving=true;
-  const controls=[...box.querySelectorAll('button')],message=box.querySelector('.form-message'),input=new FormData(form);
+  const controls=[...box.querySelectorAll(keepEvolution?'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled)':'button:not(:disabled)')],message=box.querySelector('.form-message'),input=new FormData(form);
   controls.forEach(b=>b.disabled=true);message.textContent='Salvando…';
   try{await submit(input,e.submitter?.value==='draft');box.remove();}
-  catch(err){message.textContent=err.message||'Não foi possível salvar. Tente novamente.';}
+  catch(err){saveFailed=true;message.textContent=err.message||'Não foi possível salvar. Tente novamente.';}
   finally{controls.forEach(b=>b.disabled=false);saving=false;}
  };
  box.scrollIntoView({behavior:'smooth',block:'start'});return form;
@@ -206,6 +238,7 @@ function newRecord({appointment=null,existing=null,type='Evolução'}={}){
  const clinical=isAssessment?`${existing?.evaluationKind?'':`<label>Tipo de avaliação<select name="evaluationKind"><option>Inicial</option><option>Reavaliação</option></select></label>`}${assessmentForm(values.assessment||{complaint:values.general,objective:values.goal,physioDiagnosis:values.conduct})}`:
  evolutionHelper+textarea('general','Evolução',values.general,12000,true)+
  `<details class="clinical-section wide"><summary>Campos complementares</summary><div class="form">${evolutionVitals.map(([k,l,,max])=>inputField([k,l,max===undefined?'text':'number',null,max],values[k])).join('')}${textarea('conduct','Condutas / procedimentos',values.conduct,6000)}${textarea('goal','Objetivos / orientações',values.goal,3000)}</div></details>`;
+ const evolutionBase=isAssessment?null:{...state};
  const form=modalForm(existing?(isAssessment?'Editar avaliação':'Editar evolução'):(isAssessment?'Ficha de avaliação':'Registrar evolução'),target+clinical,async(data,draft)=>{
   const payload={...Object.fromEntries(data),patient:locked?selected:data.get('patient'),type,date:locked?date:data.get('date'),appointment:locked?linkedId:data.get('appointment')};
   if(existing)payload.id=existing.id;
@@ -214,8 +247,8 @@ function newRecord({appointment=null,existing=null,type='Evolução'}={}){
    const info={};for(const [k,multi] of keys){const v=multi?data.getAll(k):data.get(k);if(v?.length)info[k]=v;delete payload[k];}
    payload.assessment=info;payload.draft=draft;
   }
-  await mutate(existing?'record.update':'record.create',payload);
- },{label:isAssessment?(existing&&!existing.draft?'Salvar alterações':'Concluir avaliação'):'Salvar evolução',draft:isAssessment&&(!existing||existing.draft)});
+  await mutate(existing?'record.update':'record.create',payload,{evolutionBase});
+ },{label:isAssessment?(existing&&!existing.draft?'Salvar alterações':'Concluir avaliação'):'Salvar evolução',draft:isAssessment&&(!existing||existing.draft),keepEvolution:!isAssessment});
  if(!isAssessment)wireEvolutionAid(form);
  if(!locked){
   form.elements.patient.value=selected;
