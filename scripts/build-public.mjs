@@ -10,7 +10,7 @@ if (process.env.OLHAN_AUTH_SELF_TEST === '1' && process.env.VERCEL_ENV === 'prev
 // app HTML is served exclusively by api/app.js after a database session check.
 await rm('public', { recursive: true, force: true });
 await mkdir('public');
-for (const file of ['clinical-fields.js','cloud.js','login.html','auth-ui.css','auth-ui.js','auth-account.js','care.css','care.js','bi.css','bi.js','schedule.js','deletion-core.js','deletion.js','deletion.css','assistant-actions.js','assistant.css','assistant.js','team-contracts.js','collaborator.js','collaborator.css','collaborator-admin.js','support-ui.js','support-ui.css']) await copyFile(file, 'public/' + file);
+for (const file of ['clinical-fields.js','cloud.js','login.html','auth-ui.css','auth-ui.js','auth-account.js','care.css','care.js','bi.css','bi.js','schedule.js','deletion-core.js','deletion.js','deletion.css','assistant-actions.js','assistant.css','assistant.js','team-contracts.js','collaborator.js','collaborator.css','collaborator-admin.js','support-ui.js','support-ui.css','menu-search.js','menu-search.css']) await copyFile(file, 'public/' + file);
 if (process.env.VERCEL_ENV === 'production' && process.env.BETTER_AUTH_URL) {
  const origin=new URL(process.env.BETTER_AUTH_URL);
  if(origin.protocol!=='https:')throw Error('Production authentication requires HTTPS');

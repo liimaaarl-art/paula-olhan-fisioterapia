@@ -162,3 +162,29 @@ test('edição de evolução só repete se o próprio registro não mudou',async
   }finally{w.close()}
  }
 });
+
+test('busca acompanha o menu móvel da Ana e só filtra opções da área dela', async () => {
+ const {w,$,requests}=await app();
+ const d=w.document;
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
+ try {
+  const field=$('#menu-search');
+  const search=value=>{field.value=value;field.dispatchEvent(new w.Event('input',{bubbles:true}));};
+  const labels=()=>Array.from(d.querySelectorAll('#nav > button:not([hidden])'),b=>b.textContent.trim());
+  $('#menu-open').click();
+  assert.ok($('#mobile-menu').contains(field));
+  search('avaliacoes prontuarios');
+  assert.deepEqual(labels(),['Prontuários e avaliações']);
+  search('financeiro');
+  assert.deepEqual(labels(),[]);
+  assert.equal($('#menu-search-empty').textContent,'Nenhuma opção encontrada.');
+  search('suporte');
+  assert.deepEqual(labels(),['Suporte']);
+  $('#nav > button:not([hidden])').click();
+  assert.equal($('#main h1').textContent,'Suporte');
+  assert.ok($('#desktop-menu').contains(field));
+  assert.equal(field.value,'');
+  assert.equal(requests.length,0);
+ } finally { w.close(); }
+});

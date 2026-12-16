@@ -374,3 +374,34 @@ test('Paula revisa a exclusão no prontuário e a visita sai da lista de fechame
  const support=(await treatmentApp('2026-11-14',{setup(w){w.__OLHAN_CLOUD__={revision:7,data:null,role:'support'};}})).window;
  openEvolutionToEdit(support);assert.equal(support.document.querySelector('[data-delete-evolution]'),null);support.close();
 });
+
+test('menu da Paula encontra e abre Suporte sem pesquisar pacientes', async () => {
+ const dom=await app({setup(w){
+  w.__OLHAN_CLOUD__={revision:1,data:null,role:'admin'};
+  w.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});
+ },fetcher:async url=>({ok:true,json:async()=>url==='/api/support'?{tickets:[],canCreate:true}:{configured:true,connected:true}})});
+ const w=dom.window, d=w.document, field=d.querySelector('#menu-search');
+ const labels=()=>Array.from(d.querySelectorAll('#nav > button:not([hidden])'),b=>b.textContent.trim());
+ const search=value=>{field.value=value;field.dispatchEvent(new w.Event('input',{bubbles:true}));};
+ try {
+  w.eval(fs.readFileSync(path.join(root,'support-ui.js'),'utf8'));
+  d.querySelector('#menubtn').click();
+  assert.equal(d.querySelector('#menubtn').getAttribute('aria-expanded'),'true');
+  const all=labels();
+  search('  SUP  ');
+  assert.deepEqual(labels(),['Suporte']);
+  search('prontuarios');
+  assert.deepEqual(labels(),['Prontuários']);
+  search('Helena Duarte');
+  assert.deepEqual(labels(),[]);
+  assert.equal(d.querySelector('#menu-search-empty').textContent,'Nenhuma opção encontrada.');
+  search('');
+  assert.deepEqual(labels(),all);
+  search('suporte');
+  d.querySelector('#nav > button:not([hidden])').click();
+  assert.equal(d.querySelector('#app h1').textContent,'Suporte');
+  assert.ok(d.querySelector('#app [data-support-panel] textarea'));
+  assert.equal(d.querySelector('#menubtn').getAttribute('aria-expanded'),'false');
+  assert.equal(field.value,'');
+ } finally { w.close(); }
+});
