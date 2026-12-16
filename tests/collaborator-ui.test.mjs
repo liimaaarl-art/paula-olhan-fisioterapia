@@ -23,10 +23,12 @@ async function app(options={}){
   const D=w.Date;w.Date=class extends D{constructor(...a){super(...(a.length?a:['2026-11-25T15:00:00Z']))}static now(){return D.parse('2026-11-25T15:00:00Z')}};
   w.HTMLElement.prototype.scrollIntoView=()=>{};
   w.fetch=async(url,opts)=>{
-   if(opts.method==='GET')return {ok:true,json:async()=>projectCollaboratorWorkspace(db,email)};
+   if(opts.method==='GET')return {ok:true,json:async()=>structuredClone(projectCollaboratorWorkspace(db,email))};
    const body=JSON.parse(opts.body);requests.push({url,body});
    if(url==='/api/files')return {ok:true,json:async()=>({id:'test-file-'+(++count),data:'/api/files?id=test-file-'+count,name:body.name,type:body.type})};
    if(url==='/api/ai')return {ok:true,json:async()=>({fields:{general:'Sugestão',pain:'0'},text:'Transcrição'})};
+   options.concurrent?.(db,body,requests.length);
+   if(body.revision!==db.revision)return {ok:false,json:async()=>({error:'Atualize a tela antes de salvar.',code:'REVISION_CONFLICT'})};
    if(options.reject?.(body))return {ok:false,json:async()=>({error:'Falha simulada no servidor'})};
    try{db={revision:db.revision+1,data:applyCollaboratorAction(db,email,body.action,body.payload,()=> 'new-'+(++count))};return {ok:true,json:async()=>({revision:db.revision})}}
    catch(e){return {ok:false,json:async()=>({error:e.message})};}
@@ -83,4 +85,80 @@ test('início e menu lateral usam apenas aniversariantes atribuídos do mês int
   $('#drawer-slot [data-page="aniversarios"]').click();
   assert.equal(drawer.open,false);assert.equal($('#main h1').textContent,'Aniversários');assert.deepEqual(names(),['Segundo paciente','Pessoa atribuída']);
  }finally{w.close()}
+});
+
+
+test('nova evolução concilia uma alteração em outro atendimento sem recarregar o formulário',async()=>{
+ const {w,$,db,requests}=await app({concurrent(db,body,n){
+  if(n===1){db.data.appointments.find(a=>a.id==='a2').time='13:00';db.revision++;}
+ }});try{
+  $('[data-page="agenda"]').click();$('[data-evolve="a1"]').click();
+  const form=$('#form-modal form');form.elements.general.value='Relato fictício preservado';form.elements.pain.value='0';form.requestSubmit();
+  await until(()=>!$('#form-modal'));
+  assert.deepEqual(requests.map(x=>x.body.revision),[4,5]);
+  assert.equal(db().data.records.length,1);
+  assert.equal(db().data.records[0].general,'Relato fictício preservado');
+  assert.equal(db().data.appointments.find(a=>a.id==='a2').time,'13:00');
+ }finally{w.close()}
+});
+test('mudança no próprio atendimento ou conflito repetido conserva texto e não grava evolução',async()=>{
+ for(const mode of ['target','repeated']){
+  const {w,$,db,requests}=await app({concurrent(db,body,n){
+   if(mode==='target'&&n===1){db.data.appointments.find(a=>a.id==='a1').time='14:00';db.revision++;}
+   if(mode==='repeated')db.revision++;
+  }});try{
+   $('[data-page="agenda"]').click();$('[data-evolve="a1"]').click();
+   const form=$('#form-modal form');form.elements.general.value='Rascunho fictício';form.requestSubmit();
+   await until(()=>$('.form-message')?.textContent.includes('Seu texto continua'));
+   assert.equal($('#form-modal form'),form);assert.equal(form.elements.general.value,'Rascunho fictício');
+   assert.equal(db().data.records.length,0);assert.equal(requests.length,mode==='target'?1:2);
+   assert.equal(form.querySelector('button[type="submit"]').disabled,false);
+   let prompted=false;w.confirm=()=>{prompted=true;return false;};
+   $('[data-form-close]').click();assert.ok(prompted);assert.equal($('#form-modal form'),form);
+  }finally{w.close()}
+ }
+});
+test('evolução criada por outra sessão não é duplicada nem sobrescrita',async()=>{
+ const {w,$,db,requests}=await app({concurrent(db,body,n){
+  if(n===1){
+   db.data.records.push({id:'original',patient:'p1',appointment:'a1',type:'Evolução',date:'2026-11-24',pro:'ana',general:'Registro da outra sessão'});
+   db.revision++;
+  }
+ }});try{
+  $('[data-page="agenda"]').click();$('[data-evolve="a1"]').click();
+  const form=$('#form-modal form');form.elements.general.value='Meu rascunho fictício';form.requestSubmit();
+  await until(()=>$('.form-message')?.textContent.includes('Já existe uma evolução'));
+  assert.equal(form.elements.general.value,'Meu rascunho fictício');
+  assert.equal(db().data.records.length,1);assert.equal(db().data.records[0].general,'Registro da outra sessão');
+  assert.equal(requests.length,1);
+ }finally{w.close()}
+});
+test('edição de evolução só repete se o próprio registro não mudou',async()=>{
+ for(const changed of [false,true]){
+  const {w,$,db,requests}=await app({
+   prepare(data){
+    data.records.push({id:'r1',patient:'p1',type:'Evolução',date:'2026-11-24',pro:'ana',general:'Texto original'});
+    data.records.push({id:'r2',patient:'p1',type:'Evolução',date:'2026-11-25',pro:'ana',general:'Outra evolução fictícia'});
+   },
+   concurrent(db,body,n){
+    if(n===1){
+     if(changed) db.data.records[0].general='Edição em outra sessão';
+     else db.data.appointments[1].time='13:00';
+     db.revision++;
+    }
+   }
+  });try{
+   $('[data-page="pacientes"]').click();$('[data-patient="p1"]').click();$('[data-edit-record="r1"]').click();
+   const form=$('#form-modal form');form.elements.general.value='Nova edição fictícia';form.requestSubmit();
+   if(changed){
+    await until(()=>$('.form-message')?.textContent.includes('Seu texto continua'));
+    assert.equal(form.elements.general.value,'Nova edição fictícia');
+    assert.equal(db().data.records[0].general,'Edição em outra sessão');
+   }else{
+    await until(()=>!$('#form-modal'));
+    assert.equal(db().data.records[0].general,'Nova edição fictícia');
+   }
+   assert.equal(requests.length,changed?1:2);
+  }finally{w.close()}
+ }
 });
