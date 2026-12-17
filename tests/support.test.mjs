@@ -11,7 +11,7 @@ const audio=Buffer.from('OggS fake support audio');
 const parts=[{type:'image/png',data:png.toString('base64')},{type:'audio/opus',data:audio.toString('base64')}];
 const payload={id,category:'agenda',description:'Relato fictício para teste',attachments:parts};
 const paula={id:'admin-user',role:'admin'},ana={id:'staff-user',role:'collaborator'},rodrigo={id:'support-user',role:'support'};
-function setup({accept=true,putError=false}={}){
+function setup({accept=true,putError=false,insertError=null}={}){
  const tickets=new Map(),objects=new Map(),notices=[];
  const sql=async (strings,...p)=>{
   const q=strings.join('?');
@@ -21,7 +21,7 @@ function setup({accept=true,putError=false}={}){
   if(q.includes('SELECT id,notified')){const row=tickets.get(first);return row?.requester_id===second?[{id:row.id,notified:row.notified}]:[];}
   if(q.includes('SELECT attachments')){const t=tickets.get(first);return t&&(second||t.requester_id===p[2])?[t]:[];}
   if(q.includes('SELECT id,requester_role'))return list();
-  if(q.includes('INSERT INTO')){if(tickets.has(first))return [];tickets.set(first,{id:first,requester_id:second,requester_role:p[2],category:p[3],description:p[4],attachments:JSON.parse(p[5]),notified:false,created_at:new Date()});return [{id:first}];}
+  if(q.includes('INSERT INTO')){if(insertError)throw Object.assign(Error('Database write failed'),{code:insertError});if(tickets.has(first))return [];tickets.set(first,{id:first,requester_id:second,requester_role:p[2],category:p[3],description:p[4],attachments:JSON.parse(p[5]),notified:false,created_at:new Date()});return [{id:first}];}
   if(q.includes('SET notified')){tickets.get(first).notified=true;return [];}
   throw Error('Unexpected query');
  };
@@ -153,4 +153,23 @@ test('formulário apresenta erro próximo do botão e aceita Teste com print',as
   for(let i=0;i<30&&!uploaded;i++)await new Promise(r=>setTimeout(r,10));
   assert.equal(uploaded.description,'Teste');assert.deepEqual(uploaded.attachments,[parts[0]]);
  }finally{w.close();}
+});
+
+test('rejeição definitiva do banco limpa anexos e não envia aviso',async()=>{
+ const s=setup({insertError:'23514'});
+ const r=await s.call(paula,'POST',{...payload,description:'Teste'});
+ assert.equal(r.code,503);assert.equal(r.data.code,'SUPPORT_DB_REJECTED');
+ assert.equal(s.tickets.size,0);assert.equal(s.objects.size,0);assert.equal(s.notices.length,0);
+});
+test('falha de rede ambígua não remove possíveis anexos de chamado já registrado',async()=>{
+ const s=setup({insertError:'08006'});
+ const r=await s.call(paula,'POST',payload);
+ assert.equal(r.code,503);assert.equal(r.data.code,'SUPPORT_DB_UNCERTAIN');
+ assert.equal(s.objects.size,2);assert.equal(s.notices.length,0);
+});
+test('migração posterior alinha regra do banco à descrição curta',()=>{
+ const migration=readFileSync(new URL('../migrations/20261217-support-description.sql',import.meta.url),'utf8');
+ assert.match(migration,/DROP CONSTRAINT olhan_support_tickets_description_check/);
+ assert.match(migration,/char_length\(btrim\(description\)\) >= 3/);
+ assert.match(migration,/char_length\(description\) <= 2000/);
 });
