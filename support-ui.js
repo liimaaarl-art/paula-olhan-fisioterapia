@@ -27,16 +27,27 @@ const guessed={opus:'audio/opus',ogg:'audio/ogg',m4a:'audio/mp4',mp3:'audio/mpeg
 function asAttachment(f){
  return new Promise((resolve,reject)=>{
   const reader=new FileReader();
-  reader.onerror=()=>reject(Error('Não consegui ler um dos anexos.'));
+  reader.onerror=reader.onabort=()=>reject(Error('Não consegui ler um dos anexos.'));
   reader.onload=()=>resolve({type:guessed[f.name.toLowerCase().split('.').pop()]||f.type,data:String(reader.result).split(',')[1]});
   reader.readAsDataURL(f);
  });
 }
 async function request(body){
- const r=await fetch(origin,body?{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{credentials:'same-origin',cache:'no-store'});
- const d=await r.json().catch(()=>null);
- if(!r.ok||!d)throw Error(d?.error||'Não consegui acessar o suporte agora.');
- return d;
+ const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),45000);
+ try{
+  const options={credentials:'same-origin',cache:'no-store',signal:controller.signal};
+  const r=await fetch(origin,body?{...options,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:options);
+  const d=await r.json().catch(()=>null);
+  if(!r.ok||!d){
+   const message=r.status===413?'Os anexos ultrapassam o limite de envio. Reduza os arquivos e tente novamente.':r.status===401?'Sua sessão expirou. Preserve seu relato e entre novamente.':d?.error||'Não consegui acessar o suporte agora.';
+   throw Object.assign(Error(message),{code:d?.code||'SUPPORT_HTTP_ERROR'});
+  }
+  return d;
+ }catch(e){
+  if(controller.signal.aborted)throw Error('O envio demorou além do esperado. Confira Meus chamados e tente novamente com o mesmo protocolo.');
+  if(e instanceof TypeError)throw Error('Não consegui conectar ao suporte. Verifique sua internet e tente novamente.');
+  throw e;
+ }finally{clearTimeout(timeout);}
 }
 function mount(panel){
  if(!panel||panel.dataset.mounted)return;
@@ -114,7 +125,7 @@ function mount(panel){
   const pics=Array.from(form.elements.prints.files),audio=clip||form.elements.audio.files[0];
   const files=audio?[...pics,audio]:pics;
   if(pics.length>2||files.reduce((n,f)=>n+f.size,0)>3*1024*1024){feedback('Envie até 2 prints e 1 áudio, com no máximo 3 MB no total.',true);return;}
-  const fields=[...form.elements];fields.forEach(c=>c.disabled=true);busy=true;
+  const fields=[...form.elements].filter(c=>!c.disabled);fields.forEach(c=>c.disabled=true);busy=true;
   sendButton.textContent='Enviando…';feedback('Enviando chamado…');
   try{
    nextId||=crypto.randomUUID();
