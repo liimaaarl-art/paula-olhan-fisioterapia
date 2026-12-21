@@ -52,7 +52,7 @@ export function handlerFactory({sqlFactory=db,session=collaboratorSession,makeId
     const uploaded=await sql`SELECT id FROM public.olhan_cloud_files WHERE id=${fileId}::uuid AND patient_id=${patientId} AND uploaded_by=${auth.user.id} UNION ALL SELECT id FROM public.olhan_cloud_files_large WHERE id=${fileId}::uuid AND patient_id=${patientId} AND uploaded_by=${auth.user.id} AND ready LIMIT 1`;
     if(!uploaded.length)return json(res,404,{error:'Arquivo não autorizado para este paciente.'});
    }
-   const next=applyCollaboratorAction(rows[0],auth.user.email,action,payload,makeId);
+   const next=applyCollaboratorAction(rows[0],auth.user.email,action,payload,makeId,{now:now(),actor:auth.user.id});
    const result=await sql`WITH changed AS (UPDATE public.olhan_workspace SET data=${JSON.stringify(next)}::jsonb,revision=revision+1,updated_by=${auth.user.id},updated_at=now() WHERE id='olhan' AND revision=${revision} RETURNING revision,data,updated_by), archived AS (INSERT INTO public.olhan_workspace_history(revision,data,updated_by) SELECT revision,data,updated_by FROM changed RETURNING revision) SELECT revision FROM archived`;
    if(!result.length)return json(res,409,{error:'Outra sessão atualizou os dados. Atualize e tente novamente.',code:'REVISION_CONFLICT'});
    return json(res,200,{revision:result[0].revision});

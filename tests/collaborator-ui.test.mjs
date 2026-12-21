@@ -188,3 +188,32 @@ test('busca acompanha o menu móvel da Ana e só filtra opções da área dela',
   assert.equal(requests.length,0);
  } finally { w.close(); }
 });
+
+test('Agenda: confirmação exclui só o horário autorizado e deixa os outros intactos',async()=>{
+ const {w,$,db,requests}=await app({prepare:d=>{d.appointments[1].pro='other';}});
+ try{
+  $('[data-page="agenda"]').click();$('[data-update="a2"]').click();
+  assert.equal($('#delete-appointment'),null);
+  $('[data-update="a1"]').click();$('#delete-appointment').click();
+  const modal=$('#form-modal');assert.match(modal.textContent,/Somente este agendamento/);
+  modal.querySelector('button[type="submit"]').click();assert.equal(requests.length,0);
+  modal.querySelector('[name="confirmed"]').checked=true;modal.querySelector('button[type="submit"]').click();
+  await until(()=>!$('#form-modal'));
+  assert.deepEqual(requests[0].body.payload,{id:'a1',confirmed:true});
+  assert.equal(requests[0].body.action,'appointment.delete');
+  assert.deepEqual(db().data.appointments.map(a=>a.id),['a2','a3','a4','a5']);
+  assert.equal(db().data.recycleBin[0].items[0].id,'a1');
+ }finally{w.close();}
+});
+
+test('Agenda: conflito de versão não repete exclusão sem nova confirmação',async()=>{
+ const {w,$,db,requests}=await app({concurrent:(s,_body,n)=>{if(n===1){s.revision++;s.data.appointments[0].time='11:30';}}});
+ try{
+  $('[data-page="agenda"]').click();$('[data-update="a1"]').click();$('#delete-appointment').click();
+  $('#form-modal [name="confirmed"]').checked=true;$('#form-modal button[type="submit"]').click();
+  await until(()=>$('#form-modal .form-message')?.textContent.includes('Atualize a tela'));
+  assert.equal(requests.length,1);
+  assert.equal(db().data.appointments.find(a=>a.id==='a1').time,'11:30');
+  assert.equal(db().data.recycleBin,undefined);
+ }finally{w.close();}
+});

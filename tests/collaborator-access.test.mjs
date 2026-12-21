@@ -36,3 +36,32 @@ test('anexo da colaboradora só é registrado para paciente atribuído e pasta v
  assert.throws(()=>applyCollaboratorAction(s,e,'file.register',{...body,patient:'p2'},()=> 'x'));
  assert.throws(()=>applyCollaboratorAction(s,e,'file.register',{...body,folder:'Outra'},()=> 'x'));
 });
+
+test('colaboradora move só o próprio horário confirmado para a lixeira, sem tocar na série',()=>{
+ const s=base(),email='tanaka.ana91@gmail.com',target=s.data.appointments[0];
+ Object.assign(target,{status:'Agendado',seriesId:'serie'});
+ s.data.appointments.push({...target,id:'future-visit',date:'2026-12-21'});
+ const context={actor:'actor-ana',now:'2026-12-21T20:00:00Z'};
+ assert.throws(()=>applyCollaboratorAction(s,email,'appointment.delete',{id:target.id},()=> 'bin',context),/Confirme/);
+ const next=applyCollaboratorAction(s,email,'appointment.delete',{id:target.id,confirmed:true,scope:'future'},()=> 'bin',context);
+ assert.deepEqual(next.appointments,s.data.appointments.filter(a=>a.id!==target.id));
+ assert.deepEqual(next.recycleBin[0].items,[target]);assert.equal(next.recycleBin[0].deletedBy,'actor-ana');
+ assert.deepEqual(next.records,s.data.records);assert.deepEqual(next.invoices,s.data.invoices);
+ assert.equal(next.care.audit.at(-1).scope,'once');
+});
+
+test('exclusão não é oferecida ou aceita para horários de outra profissional, outro paciente ou registros protegidos',()=>{
+ const email='tanaka.ana91@gmail.com';
+ for(const reason of ['professional','patient','record','invoice','replacement','done']){
+   const s=base(),target=s.data.appointments[0];target.status='Agendado';s.data.records=[];
+   if(reason==='professional')target.pro='paula';
+   if(reason==='patient')target.patient='outside';
+   if(reason==='record')s.data.records=[{id:'record-item',patient:target.patient,appointment:target.id,draft:true}];
+   if(reason==='invoice')s.data.invoices=[{id:'bill',items:[{id:target.id}]}];
+   if(reason==='replacement')target.replacementOf='other-appointment';
+   if(reason==='done')target.status='Realizado';
+   const visible=projectCollaboratorWorkspace(s,email).data.appointments.find(a=>a.id===target.id);
+   assert.equal(visible?.canDelete??false,false,reason);
+   assert.throws(()=>applyCollaboratorAction(s,email,'appointment.delete',{id:target.id,confirmed:true},()=> 'bin'),/não autorizado|não pode ser excluído/,reason);
+ }
+});
