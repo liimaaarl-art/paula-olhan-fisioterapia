@@ -5,6 +5,7 @@
   const action = (fn,...args) => esc(`${fn}(${args.map(v=>JSON.stringify(v)).join(',')})`);
   const button = (label,fn,args=[],kind='secondary small') => `<button type="button" class="btn ${kind}" onclick="${action(fn,...args)}">${esc(label)}</button>`;
   const finite = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+  const careRate = a => typeof sessionRate==='function'?sessionRate(a):a.price;
   const canceled = a => String(a.status||'').includes('Cancelado');
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v||'') && iso(new Date(v+'T12:00:00'))===v;
   const clock = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v||'');
@@ -60,7 +61,7 @@
     db.patients.filter(p=>(p.status||'Ativo')==='Ativo').forEach(p=>{const plan=c.plans[p.id];if(plan?.nextReview&&plan.nextReview<=add(today,7))rows.push({kind:'Reavaliações',title:p.name,sub:`Reavaliação ${plan.nextReview<today?'atrasada':'prevista'} · ${fmt(plan.nextReview)}`,fn:'careOpenFollow',args:[p.id]})});
     (db.contracts||[]).filter(c=>!c.signedAt&&c.status!=='Assinado'&&c.status!=='Cancelado').forEach(c=>rows.push({kind:'Contratos',title:c.clientName||c.patientName||'Contrato',sub:c.deliveryRecordedAt?'Enviado — assinatura pendente':'Rascunho / envio pendente',fn:'contractForm',args:[c.id]}));
     db.invoices.filter(i=>!i.paid&&i.due&&i.due<today).forEach(i=>rows.push({kind:'Cobranças',title:patient(i.patient).name,sub:`Vencido em ${fmt(i.due)} · ${money(i.total)}`,fn:'showInvoice',args:[i.id]}));
-    db.appointments.filter(a=>a.date<=today&&charge(a)&&!billed(a)).forEach(a=>rows.push({kind:'A faturar',title:patient(a.patient).name,sub:`${fmt(a.date)} · ${money(sessionRate(a))} · sem fechamento`,fn:'careOpenBilling',args:[a.patient]}));
+    db.appointments.filter(a=>a.date<=today&&charge(a)&&!billed(a)).forEach(a=>rows.push({kind:'A faturar',title:patient(a.patient).name,sub:`${fmt(a.date)} · ${money(careRate(a))} · sem fechamento`,fn:'careOpenBilling',args:[a.patient]}));
     return rows;
   }
   const categories=['Todos','Evoluções','Avaliações','Reavaliações','Contratos','Cobranças','A faturar'];
@@ -189,7 +190,7 @@
     const as=db.appointments.filter(a=>a.pro===proId&&a.status==='Realizado'&&a.date>=financeFrom&&a.date<=financeTo),paid=new Set(db.cashEntries.filter(e=>e.pro===proId).flatMap(e=>e.appointmentIds||[])),unpaid=as.filter(a=>!paid.has(a.id));
     if(!unpaid.length)return toast('Não há atendimentos sem pagamento registrado neste período.');
     if((db.invoices.length+db.cashEntries.length)>=(window.DEMO_LIMITS?.financialRecords??Infinity))return toast('Limite de registros financeiros da demonstração atingido.');
-    const gross=unpaid.reduce((s,a)=>s+finite(sessionRate(a)),0),amount=t.payMode==='fixed'?unpaid.length*finite(t.payValue):gross*finite(t.payValue)/100;
+    const gross=unpaid.reduce((s,a)=>s+finite(careRate(a)),0),amount=t.payMode==='fixed'?unpaid.length*finite(t.payValue):gross*finite(t.payValue)/100;
     const oldPayments=db.cashEntries.filter(e=>e.pro===proId&&!(e.appointmentIds||[]).length);
     modal('Registrar pagamento da equipe',`<h3>${esc(t.name)}</h3><p class="care-note">${unpaid.length} atendimentos ainda sem repasse vinculado · ${money(amount)}.</p>${oldPayments.length?'<p class="care-note care-warning">Existem pagamentos antigos sem vínculo com sessões. Confira o histórico antes de registrar; esses pagamentos não podem ser conciliados automaticamente.</p>':''}<div class="formgrid">${field('date','Data do pagamento',today,'date','required')}${field('amount','Valor pago (R$)',amount.toFixed(2),'number','min="0.01" step="0.01" required')}${field('description','Descrição',`Pagamento ${t.name} · ${fmt(financeFrom)} a ${fmt(financeTo)}`)}</div>`,d=>{if(!validDay(d.date)||!Number.isFinite(Number(d.amount))||Number(d.amount)<=0)return toast('Confira data e valor.');if(db.cashEntries.some(e=>(e.appointmentIds||[]).some(a=>unpaid.some(x=>x.id===a))))return toast('Parte dessas sessões já recebeu pagamento. Reabra o fechamento.');mutate(()=>{db.cashEntries.push({id:id(),type:'saida',category:'Pagamento equipe',date:d.date,amount:Number(d.amount),description:d.description,pro:proId,appointmentIds:unpaid.map(a=>a.id),from:financeFrom,to:financeTo});audit('repasse',proId)},'Pagamento registrado e vinculado às sessões.')});
   };
