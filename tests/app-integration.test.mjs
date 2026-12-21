@@ -424,3 +424,32 @@ test('fechamento recupera preço omitido e cancelamento libera as sessões',asyn
  assert.equal(w.eval('db.appointments.filter(a=>charge(a)&&!billed(a)).length'),5);
  assert.equal(w.eval('db.cancelledInvoices[0].items[4].price'),170);
 });
+
+test('Financeiro filtra lista e totais pelo período do fechamento, incluindo os limites',async t=>{
+ const {window:w}=await financeScheduleApp();t.after(()=>w.close());
+ w.eval(`db.invoices=[['10-01','10-31',777],['10-30','11-01',100],['11-30','12-01',200],['12-01','12-31',999]].map(([a,b,total],i)=>({id:'i'+i,patient:db.patients[0].id,from:'2026-'+a,to:'2026-'+b,due:'2026-11-10',total,items:[],paid:i<2}))`);
+ w.go('finance');
+ const panel=()=>w.document.querySelector('.finance-panel');
+ assert.equal(panel().querySelectorAll('tbody tr').length,2);
+ assert.match(panel().querySelector('.stats').textContent,/100,00.*200,00/);
+ assert.doesNotMatch(panel().textContent,/777,00|999,00/);
+ for(const [idx,value] of [[0,'2026-11-02'],[1,'2026-11-29']]){
+  const el=w.document.querySelectorAll('#app .toolbar input[type=date]')[idx];el.value=value;el.dispatchEvent(new w.Event('change'));
+ }
+ assert.match(panel().textContent,/Nenhum fechamento neste período/);
+ w.financeSetPeriod('all');assert.equal(panel().querySelectorAll('tbody tr').length,4);
+});
+test('contratos de paciente em consulta, sem emissão ou duplicação; modelos da equipe disponíveis',async t=>{
+ const {window:w}=await app();t.after(()=>w.close());
+ w.eval("db.contracts=[{id:'signed',patient:db.patients[0].id,body:'Texto original preservado',status:'Assinado',created:today,sessionValue:100}]");
+ const before=w.eval('JSON.stringify(db.contracts)');
+ w.go('contracts');
+ const page=w.document.querySelector('#app');
+ assert.match(page.textContent,/Contrato de pacientes em atualização/);
+ assert.match(page.textContent,/Baixar PDF/);
+ assert.match(page.textContent,/Prestação de serviço/);
+ assert.doesNotMatch(page.textContent,/Novo contrato|Nova versão/);
+ w.contractForm();w.duplicateContract('signed');await w.newContractFromOnlineTemplateKey('patient_service');
+ assert.equal(w.eval('JSON.stringify(db.contracts)'),before);
+ w.contractForm('signed');assert.match(w.document.body.textContent,/Texto original preservado/);
+});
