@@ -20,7 +20,8 @@
   function prior(f){const days=Math.round((utc(f.to)-utc(f.from))/864e5)+1;return {...f,from:shift(f.from,-days),to:shift(f.from,-1)}}
   function compute(data,f,asOf=today){
     if(!dateOK(f.from)||!dateOK(f.to)||f.from>f.to||utc(f.to)-utc(f.from)>3660*864e5)throw Error('Escolha um período válido de até 10 anos.');
-    const all=data.appointments||[],appointments=all.filter(a=>within(a.date,f)&&selection(a,f)),done=appointments.filter(a=>a.status==='Realizado'),cancel=appointments.filter(cancelled),absent=appointments.filter(missed);
+    const rates=new Map((data.patients||[]).map(p=>[p.id,p.price]));
+    const all=(data.appointments||[]).map(a=>a.price==null||typeof a.price==='string'&&!a.price.trim()?{...a,price:rates.get(a.patient)}:a),appointments=all.filter(a=>within(a.date,f)&&selection(a,f)),done=appointments.filter(a=>a.status==='Realizado'),cancel=appointments.filter(cancelled),absent=appointments.filter(missed);
     const patients=new Map((data.patients||[]).map(p=>[p.id,p])),byId=new Map(all.map(a=>[a.id,a]));
     const selectedPatient=p=>(!f.patient||p.id===f.patient)&&(!f.pro||p.pro===f.pro);
     const completedRecords=new Set((data.records||[]).filter(r=>!r.draft).map(r=>r.appointment));

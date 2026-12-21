@@ -10,6 +10,7 @@
  const when=value=>value?new Date(value).toLocaleString('pt-BR'):'';
  function list(items){return `<details class="deletion-items"><summary>Ver ${items.length} agendamento(s)</summary><ul>${items.map(a=>`<li>${esc(fmt(a.date))} às ${esc(a.time)} · ${esc(professional(a.pro))} · ${esc(a.status)}</li>`).join('')}</ul></details>`;}
  function contents(plan){
+  if(plan.kind==='invoice')return `<p><b>${esc(plan.label)}</b> · ${esc(fmt(plan.invoice.from))} a ${esc(fmt(plan.invoice.to))}</p><p>${plan.count} sessão(ões) · ${plan.invoice.total==null?'Total não calculado':money(plan.invoice.total)}</p><p class="note">O valor sairá de A receber. As sessões voltam a ficar disponíveis para um novo fechamento. A agenda e as evoluções serão preservadas.</p>`;
   if(plan.kind==='restore'&&plan.item.kind==='evolution')return `<p>Restaurar a evolução de <b>${esc(plan.label)}</b>?</p><p class="note">${plan.item.chargeChange?'O atendimento voltará a constar como realizado e poderá entrar no próximo fechamento.':'A evolução voltará ao prontuário. Nenhum fechamento será alterado.'}</p>`;
   if(plan.kind==='evolution')return `<p>Excluir a evolução de <b>${esc(plan.label)}</b>?</p><p>A evolução sai do prontuário e pode ser restaurada pela lixeira.</p>${plan.canRemoveCharge?`<p class="note">${plan.scope==='keep-charge'?'O atendimento continua como realizado e poderá entrar no fechamento.':'O atendimento ficará como cancelado sem cobrança e sairá do próximo fechamento.'}</p>`:`<p class="note">${plan.linkedCharge?'O atendimento já tem vínculo financeiro. O fechamento e os lançamentos existentes serão preservados.':plan.appointment?'O status do atendimento será mantido.':'Esta evolução é avulsa e não gera cobrança.'}</p>`}`;
   if(plan.kind==='restore')return `<p>Restaurar <b>${esc(plan.label)}</b>?</p><p class="note">${plan.item.kind==='patient'?'O cadastro voltará à lista de pacientes. Os agendamentos excluídos permanecem na lixeira e podem ser restaurados separadamente. Se necessário, gere um novo link de ativação para o paciente.':'Os agendamentos voltarão à agenda. A restauração será bloqueada se houver conflito de horário ou deslocamento.'}</p>${plan.item.kind==='appointments'?list(plan.item.items):''}`;
@@ -20,9 +21,13 @@
   try{const plan=core.prepare(db,reviewed.kind,reviewed.ref,scope);reviewed=plan;document.getElementById('deletion-preview').innerHTML=contents(plan);error('');document.getElementById('deletion-confirm').checked=false;}catch(e){error(e.message);}
  }
  window.olhanDeleteRequest=function(kind,ref){
-  if(busy||(kind==='evolution'&&!canManageEvolutions()))return;
+  if(busy||(['invoice','evolution'].includes(kind)&&!canManageEvolutions()))return;
   try{
    const plan=core.prepare(db,kind,ref);reviewed=plan;
+   if(kind==='invoice'){
+    modal('Cancelar fechamento',contents(plan)+'<label class="deletion-confirm"><input id="deletion-confirm" type="checkbox" required> Conferi o período e confirmo o cancelamento.</label><p id="deletion-error" role="alert"></p>',()=>window.olhanDeletionConfirm(),'Confirmar cancelamento');
+    return;
+   }
    const recurring=kind==='appointment'&&db.appointments.find(a=>a.id===ref)?.seriesId;
    modal(kind==='patient'?'Excluir paciente':kind==='evolution'?'Excluir evolução':'Excluir agendamento',`${recurring?`<fieldset class="deletion-scope"><legend>Quais agendamentos deseja excluir?</legend><label><input type="radio" name="deleteScope" value="once" checked> Somente este agendamento</label><label><input type="radio" name="deleteScope" value="future"> Este e os próximos da recorrência</label><p class="note">Inclui os demais dias e horários desta mesma série, a partir do agendamento selecionado. Outras recorrências e sessões avulsas são preservadas.</p></fieldset>`:''}<div id="deletion-preview">${contents(plan)}</div>${plan.kind==='evolution'&&plan.canRemoveCharge?'<label class="deletion-confirm"><input id="keep-evolution-charge" type="checkbox"> Manter o atendimento no fechamento</label>':''}<label class="deletion-confirm"><input id="deletion-confirm" type="checkbox" required> Conferi os itens e confirmo a exclusão.</label><p id="deletion-error" role="alert"></p>`,()=>window.olhanDeletionConfirm(),'Confirmar exclusão');
    document.querySelectorAll('[name="deleteScope"]').forEach(el=>el.onchange=()=>updateScope(el.value));
@@ -33,7 +38,7 @@
  window.olhanDeletionConfirm=async function(){
   if(!reviewed||busy||!document.getElementById('deletion-confirm')?.checked)return;
   const plan=reviewed;
-  if((plan.kind==='evolution'||plan.item?.kind==='evolution')&&!canManageEvolutions())return;
+  if((plan.kind==='invoice'||plan.kind==='evolution'||plan.item?.kind==='evolution')&&!canManageEvolutions())return;
   busy=true;const buttons=[...document.querySelectorAll('#form button,#form input')];buttons.forEach(b=>b.disabled=true);error('Salvando no servidor…');
   try{
    if(window.OlhanCloud){await window.OlhanCloud.deletion(plan);}
@@ -43,7 +48,7 @@
     if(!save()){db=JSON.parse(previous);throw Error('Não foi possível salvar. A exclusão não foi aplicada.');}
    }
    if(plan.kind==='patient'&&patientId===plan.ref)patientId=null;
-   reviewed=null;closeModal();render();toast(plan.kind==='restore'?'Item restaurado.':'Exclusão salva. Os itens estão na lixeira.');
+   reviewed=null;closeModal();render();toast(plan.kind==='invoice'?'Fechamento cancelado.':plan.kind==='restore'?'Item restaurado.':'Exclusão salva. Os itens estão na lixeira.');
   }catch(e){error(e.message);}finally{busy=false;buttons.forEach(b=>b.disabled=false);}
  };
  window.olhanRestoreRequest=function(ref){

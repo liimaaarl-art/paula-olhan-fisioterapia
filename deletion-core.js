@@ -15,7 +15,14 @@
    || !!a.replacementOf || !!a.replacementId;
  }
  function prepare(data,kind,ref,scope='once'){
-  if(!['appointment','patient','evolution','restore'].includes(kind))throw Error('Operação inválida.');
+  if(!['appointment','patient','evolution','restore','invoice'].includes(kind))throw Error('Operação inválida.');
+  if(kind==='invoice'){
+   const invoice=rows(data,'invoices').find(i=>i.id===ref);
+   if(!invoice)throw Error('Fechamento não encontrado ou já cancelado.');
+   if(invoice.paid||invoice.paidDate||invoice.note||rows(data,'cashEntries').some(e=>e.invoice===ref||e.invoiceId===ref))throw Error('Este fechamento já possui pagamento, nota ou lançamento vinculado e não pode ser cancelado.');
+   const patient=rows(data,'patients').find(p=>p.id===invoice.patient);
+   return {kind,ref,invoice:copy(invoice),label:patient?.name||'Paciente',count:invoice.items.length};
+  }
   if(kind==='restore'){
    const item=rows(data,'recycleBin').find(x=>x.id===ref);
    if(!item)throw Error('Item não encontrado na lixeira.');
@@ -76,7 +83,10 @@
   const fresh=prepare(data,plan.kind,plan.ref,plan.scope);
   if(!samePlan(fresh,plan))throw Error('Os dados mudaram durante a revisão. Abra novamente e confira.');
   const next=copy(data);next.recycleBin=rows(next,'recycleBin');
-  if(plan.kind==='restore'){
+  if(plan.kind==='invoice'){
+   next.invoices=next.invoices.filter(i=>i.id!==plan.ref);
+   next.cancelledInvoices=[...rows(next,'cancelledInvoices'),{...copy(plan.invoice),cancelledAt:now,cancelledBy:actor}];
+  }else if(plan.kind==='restore'){
    if(plan.item.kind==='patient')next.patients.push(copy(plan.item.patient));
    else if(plan.item.kind==='evolution'){
     next.records.push(copy(plan.item.record));
@@ -109,7 +119,7 @@
    }
   }
   next.care??={};next.care.audit=rows(next.care,'audit');
-  next.care.audit.push({at:now,kind:plan.kind==='restore'?'restaurar-lixeira':'excluir-'+plan.kind,ref:plan.ref,scope:plan.scope,count:plan.count,by:actor});
+  next.care.audit.push({at:now,kind:plan.kind==='invoice'?'cancelar-fechamento':plan.kind==='restore'?'restaurar-lixeira':'excluir-'+plan.kind,ref:plan.ref,scope:plan.scope,count:plan.count,by:actor});
   return next;
  }
  globalThis.OlhanDeletionCore=Object.freeze({prepare,apply,protectedAppointment,samePlan});
