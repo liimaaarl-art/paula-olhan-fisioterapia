@@ -100,6 +100,9 @@
     imported.appointments=(imported.appointments||[]).filter(a=>!excludedAppointments.has(a.id)&&!excludedPatients.has(a.patient));
     const excludedEvolutions=new Set((db.recycleBin||[]).filter(i=>i.kind==='evolution').map(i=>i.record.id));
     imported.records=(imported.records||[]).filter(r=>!excludedEvolutions.has(r.id));
+    const cancelledIds=new Set((db.cancelledInvoices||[]).map(i=>i.id));
+    imported.invoices=(imported.invoices||[]).filter(i=>!cancelledIds.has(i.id));
+    delete imported.cancelledInvoices;
     imported.recycleBin=[];
     const data=mergeLegacy(JSON.parse(JSON.stringify(db)),imported);
     const result=await api('/api/workspace',{revision,data},'PUT');revision=result.revision;db=data;confirmed=JSON.stringify(data);savedSnapshot=confirmed;render();status('Cópia antiga adicionada. Registros já existentes foram preservados no servidor.');button.remove();

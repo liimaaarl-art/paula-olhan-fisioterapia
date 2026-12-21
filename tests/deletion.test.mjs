@@ -124,3 +124,19 @@ test('apenas Paula pode excluir evolução no servidor, inclusive pela rota de s
  await s.handler(request(fixture(),{olhanUser:{id:'staff',role:'support'},body:{revision:8,kind:'restore',ref:bin.id,plan:{item:{kind:'patient'}}}}),forged);
  assert.equal(forged.statusCode,403);assert.equal(s.writes(),1);
 });
+
+test('somente administração cancela fechamento sem pagamento, nota ou lançamento',async()=>{
+ const data=fixture(),invoice={id:'i1',patient:'p1',items:[data.appointments[0]],total:150};
+ data.invoices.push(invoice);data.records.push({id:'r',patient:'p1',appointment:'past'});
+ const body={revision:7,kind:'invoice',ref:'i1',plan:core.prepare(data,'invoice','i1')};
+ const srv=server(data),denied=response(),ok=response();
+ await srv.handler(request(data,{olhanUser:{role:'support'},body}),denied);
+ assert.equal(denied.statusCode,403);assert.equal(srv.writes(),0);
+ await srv.handler(request(data,{body}),ok);assert.equal(ok.statusCode,200);
+ assert.deepEqual(ok.body.data.records,data.records);assert.deepEqual(ok.body.data.appointments,data.appointments);
+ assert.equal(ok.body.data.invoices.length,0);assert.equal(ok.body.data.cancelledInvoices[0].cancelledBy,user.id);
+ for(const prop of ['paid','note','paidDate']){
+  invoice[prop]=true;assert.throws(()=>apply(data,body.plan),/não pode ser cancelado/);delete invoice[prop];
+ }
+ data.cashEntries.push({invoiceId:'i1'});assert.throws(()=>apply(data,body.plan),/não pode ser cancelado/);
+});

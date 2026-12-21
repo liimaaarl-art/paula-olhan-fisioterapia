@@ -34,6 +34,8 @@ export function workspaceHandler(sqlFactory=db) { return async (req,res)=>{
   if(req.olhanUser.role==='support'){
    const current=await workspace(sql);
    if(current.revision!==revision)return json(res,409,{error:'Outra sessão alterou os dados. Atualize e tente novamente.',code:'REVISION_CONFLICT'});
+   const retained=new Set(data.invoices.map(i=>i.id));
+   if(current.data?.invoices.some(i=>!retained.has(i.id))||!globalThis.OlhanDeletionCore.samePlan(current.data?.cancelledInvoices||[],data.cancelledInvoices||[]))return json(res,403,{error:'Somente a Paula pode cancelar um fechamento.'});
    const active=new Set(data.records.filter(r=>r.type==='Evolução'&&!r.draft).map(r=>r.id));
    const trash=d=>(d?.recycleBin||[]).filter(i=>i.kind==='evolution');
    if(current.data?.records.some(r=>r.type==='Evolução'&&!r.draft&&!active.has(r.id))||

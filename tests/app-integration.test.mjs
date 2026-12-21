@@ -405,3 +405,22 @@ test('menu da Paula encontra e abre Suporte sem pesquisar pacientes', async () =
   assert.equal(field.value,'');
  } finally { w.close(); }
 });
+
+test('fechamento recupera preço omitido e cancelamento libera as sessões',async t=>{
+ const {window:w}=await app({setup:w=>{w.__OLHAN_CLOUD__={revision:7,data:null,role:'admin'}}});t.after(()=>w.close());
+ w.eval("db.invoices=[];db.patients[0].price=170;db.appointments=[170,170,170,null,undefined].map((price,i)=>({id:'sess'+i,patient:db.patients[0].id,status:'Realizado',date:financeFrom,time:'08:00',price}))");
+ assert.equal(w.eval('billingPreview([{price:0}]).total'),0);
+ assert.equal(w.eval('billingPreview([{patient:"missing"}])'),null);
+ w.invoiceForm();
+ const f=w.document.getElementById('form');
+ assert.match(f.querySelector('#invoicepreview').textContent,/850,00.*2 sessão/);
+ submitForm(w,f);
+ assert.equal(w.eval('db.invoices[0].total'),850);
+ w.showInvoice(w.eval('db.invoices[0].id'));
+ w.document.querySelector('[data-cancel-invoice]').click();
+ w.document.querySelector('#deletion-confirm').checked=true;
+ await w.olhanDeletionConfirm();
+ assert.equal(w.eval('db.invoices.length'),0);
+ assert.equal(w.eval('db.appointments.filter(a=>charge(a)&&!billed(a)).length'),5);
+ assert.equal(w.eval('db.cancelledInvoices[0].items[4].price'),170);
+});
