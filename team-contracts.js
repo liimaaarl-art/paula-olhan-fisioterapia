@@ -20,7 +20,7 @@
     return body;
   }
   window.OlhanTeamContracts={fill,teamContract};
-  async function templates(){const r=await fetch('/api/contracts',{cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'Modelos indisponíveis.');return j.templates;}
+  async function templates(){const r=await fetch('/api/contracts',{cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'Modelos indisponíveis.');return j.templates.filter(t=>['team_ip','team_service'].includes(t.template_key));}
   function editor(c,isNew){
     if(c.status==='Assinado')return modal('Contrato assinado',`<p class="note">Documento bloqueado, versão ${esc(c.templateVersion)}.</p><div class="v16-contract-read">${esc(c.body)}</div>`,null);
     const source=c.templateSource||c.body;
@@ -35,8 +35,8 @@
     const f=document.getElementById('form');f.elements.professionalId.onchange=()=>{const p=db.team.find(t=>t.id===f.elements.professionalId.value);if(!p)return;for(const [key,from] of Object.entries({clientName:'name',clientCpf:'cpf',rg:'rg',crefito:'crefito',clientAddress:'address',maritalStatus:'maritalStatus',role:'role',email:'email'}))f.elements[key].value=p[from]||'';toast('Dados do cadastro carregados. Use Preencher dados no modelo para atualizar o texto.');};
   }
   window.teamContractRebuild=function(){const f=document.getElementById('form');if(!f?.elements.body||!template)return;if(f.elements.body.value!==template.generated&&!confirm('Substituir as edições do texto pelos dados atuais do modelo?'))return;const d=Object.fromEntries(new FormData(f));template.generated=fill(template.source,d,template.key);f.elements.body.value=template.generated;};
-  const oldNew=window.newContractFromOnlineTemplateKey;
-  window.newContractFromOnlineTemplateKey=async function(key){if(!['team_ip','team_service'].includes(key))return oldNew(key);try{
+  window.chooseOnlineContractTemplate=()=>window.openOnlineTemplates();
+  window.newContractFromOnlineTemplateKey=async function(key){if(!['team_ip','team_service'].includes(key))return window.newContractFromOnlineTemplate();try{
     const t=(await templates()).find(t=>t.template_key===key&&t.is_current);if(!t)return toast('Modelo vigente indisponível.');
     const member=db.team[0];if(!member)return toast('Cadastre uma profissional primeiro.');
     const c={id:id(),professionalId:member.id,clientName:member.name||'',clientCpf:member.cpf||'',rg:member.rg||'',crefito:member.crefito||'',clientAddress:member.address||'',maritalStatus:member.maritalStatus||'',role:member.role||'Fisioterapeuta',email:member.email||'',contractDate:today,status:'Rascunho',contractType:'team',templateKey:key,templateId:t.id,templateVersion:t.version,templateTitle:t.title,templateSource:t.content,created:new Date().toISOString(),providerSnapshot:copy(db.provider||OlhanShared.contractProviderDefaults)};
